@@ -1,20 +1,26 @@
 #[tokio::main]
 async fn main() {
-    let handle = greet();
-
-    println!(
-        "handle before await: {}",
-        std::any::type_name_of_val(&handle)
-    );
-
-    let spawn_handle = tokio::spawn(handle);
-    println!(
-        "spawn_handle from main: {}",
-        std::any::type_name_of_val(&spawn_handle)
-    );
+    let handle = tokio::spawn(greet(String::from("from main")));
+    call_greet().await;
+    println!("at main before await");
+    // more work
+    handle.await.unwrap();
+    println!("at main after await");
 }
 
-async fn greet() {
+async fn greet(str: String) {
     // some async stuff
-    println!("at async greet");
+    println!("called greet from :{str}");
+}
+
+async fn call_greet() {
+    println!("at call_greet");
+    let task = tokio::spawn(greet(String::from("from call_greet")));
+
+    // Yield to allow task to start
+    tokio::task::yield_now().await;
+    println!("at call_greet after yield");
+
+    // Explicitly wait for completion
+    task.await.expect("Task failed");
 }
