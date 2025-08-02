@@ -20,15 +20,38 @@ async fn main() {
 }
 
 async fn process(socket: TcpStream) {
+    use mini_redis::Command::{self, Get, Set};
+    use std::collections::HashMap;
+
+    // A hashmap is used to store the data
+    let mut db = HashMap::new();
+
     // The `Connection` lets us read/write redis **frames** instead of byte streams
     // The `Connection` type is defined in mini-redis
+    // Connection provided my mini_redis handles parsing frames from the socket
     let mut connection = Connection::new(socket);
 
-    if let Some(frame) = connection.read_frame().await.unwrap() {
-        println!("GOT: {frame:?}");
+    // Process multiple frames in a loop
+    while let Some(frame) = connection.read_frame().await.unwrap() {
+        let response = match Command::from_frame(frame).unwrap() {
+            Set(cmd) => {
+                // The value is stored as `Vec<u8>`
+                db.insert(cmd.key().to_string(), cmd.value().to_vec());
+                Frame::Simple("OK".to_string())
+            }
+            Get(cmd) => {
+                if let Some(value) = db.get(cmd.key()) {
+                    // `Frame::Bulk` expects data to be of type `Bytes`
+                    Frame::Bulk(value.clone().into())
+                } else {
+                    Frame::Null
+                }
+            }
+            cmd => panic!("Unimplemented: {cmd:?}"),
+        };
 
-        // Respond with error
-        let response = Frame::Error("Unimplemented".to_string());
-        connection.write_frame(&response).await.unwrap();
+        if let Err(_) = connection.write_frame(&response).await {
+            break;
+        }
     }
 }
